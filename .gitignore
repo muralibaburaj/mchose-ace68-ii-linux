@@ -6,3 +6,4 @@ src/pkg/
 src/*.tar.gz
 __pycache__/
 *.bpf.o
+tests/test_keymap

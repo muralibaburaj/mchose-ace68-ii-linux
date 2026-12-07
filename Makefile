@@ -30,17 +30,24 @@ DINITDIR       ?= $(SYSCONFDIR)/dinit.d
 BIN   = $(BINDIR)/mchose-adv-ace68-ii
 SUBST = sed 's|@BIN@|$(BIN)|g'
 
-.PHONY: all clean install install-init uninstall uninstall-init
+.PHONY: all test clean install install-init uninstall uninstall-init
 
 all: mchose-adv
 
 mchose-adv: src/mchose-adv.c
 	$(CC) $(CFLAGS) -o $@ src/mchose-adv.c
 
-clean:
-	rm -f mchose-adv
+test: tests/test_keymap
+	./tests/test_keymap
 
-install: mchose-adv
+tests/test_keymap: tests/test_keymap.c
+	$(CC) $(CFLAGS) -o $@ tests/test_keymap.c
+
+clean:
+	rm -f mchose-adv tests/test_keymap
+
+install:
+	@test -x mchose-adv || { echo "run 'make' first (as a normal user), then 'sudo make install'" >&2; exit 1; }
 	install -Dm755 mchose-adv                      $(DESTDIR)$(BINDIR)/mchose-adv-ace68-ii
 	install -Dm644 packaging/70-mchose-ace68-ii.rules $(DESTDIR)$(UDEVDIR)/70-mchose-ace68-ii.rules
 	install -Dm644 README.md                       $(DESTDIR)$(DOCDIR)/README.md

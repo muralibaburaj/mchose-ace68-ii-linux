@@ -162,6 +162,7 @@ if [[ $mode == user ]]; then
         echo "      via uaccess, which covers an active local session, but a"
         echo "      systemd user service may not see that ACL. Consider:"
         echo "          sudo usermod -aG input $USER    # then log out and back in"
+        echo "      (note: 'input' membership exposes ALL input devices to your account)"
         echo
     fi
 
