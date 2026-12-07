@@ -56,6 +56,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <linux/input-event-codes.h>
@@ -109,7 +110,16 @@ static const unsigned char hid2ev[256] = {
 
 static volatile sig_atomic_t stop;
 static int verbose;
-static int retry_sec = DEFAULT_RETRY_SEC;
+static double retry_sec = DEFAULT_RETRY_SEC;
+
+/* Sleep for a (possibly fractional) number of seconds; returns early on a signal. */
+static void sleep_sec(double s)
+{
+    struct timespec ts;
+    ts.tv_sec = (time_t)s;
+    ts.tv_nsec = (long)((s - (double)ts.tv_sec) * 1e9);
+    nanosleep(&ts, NULL);
+}
 
 /* Bitmap of the last frame we acted on. Reset whenever we (re)connect, so a
  * key that was held while the device vanished does not stay stuck. */
@@ -316,7 +326,8 @@ static void usage(const char *argv0)
         "not translate that report on its own.\n"
         "\n"
         "  -v, --verbose     log each key change\n"
-        "      --retry SEC   seconds to wait before reconnecting (default %d)\n"
+        "      --retry SEC   seconds between reconnect checks, fractions allowed\n"
+        "                    (e.g. 0.1 for a fast KVM switch; default %d)\n"
         "  -h, --help        this text\n"
         "\n"
         "With no device argument, the correct hidraw node is discovered\n"
@@ -336,8 +347,8 @@ int main(int argc, char **argv)
             return 0;
         } else if (!strcmp(argv[i], "--retry")) {
             if (++i >= argc) { usage(argv[0]); return 2; }
-            retry_sec = atoi(argv[i]);
-            if (retry_sec < 1) retry_sec = 1;
+            retry_sec = strtod(argv[i], NULL);
+            if (retry_sec < 0.05) retry_sec = 0.05;
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "%s: unknown option '%s'\n", argv[0], argv[i]);
             usage(argv[0]);
@@ -355,6 +366,8 @@ int main(int argc, char **argv)
         return 1;
     logmsg("virtual keyboard created (\"MCHOSE advanced keys\")");
 
+    int missing_logged = 0;   /* log "not found" once per absence, not every retry */
+
     while (!stop) {
         char auto_path[64];
         const char *path = forced;
@@ -363,9 +376,12 @@ int main(int argc, char **argv)
             if (find_iface2(auto_path, sizeof auto_path) == 0) {
                 path = auto_path;
             } else if (!stop) {
-                logmsg("keyboard not found (known MCHOSE id, interface 2); "
-                       "retrying in %ds", retry_sec);
-                sleep(retry_sec);
+                if (!missing_logged) {
+                    logmsg("keyboard not found (known MCHOSE id, interface 2); "
+                           "checking every %gs", retry_sec);
+                    missing_logged = 1;
+                }
+                sleep_sec(retry_sec);
                 continue;
             }
         }
@@ -374,21 +390,25 @@ int main(int argc, char **argv)
         int hfd = open(path, O_RDONLY | O_NONBLOCK);
         if (hfd < 0) {
             if (!stop) {
-                logmsg("cannot open %s: %s; retrying in %ds",
-                       path, strerror(errno), retry_sec);
-                sleep(retry_sec);
+                if (!missing_logged) {
+                    logmsg("cannot open %s: %s; retrying every %gs",
+                           path, strerror(errno), retry_sec);
+                    missing_logged = 1;
+                }
+                sleep_sec(retry_sec);
             }
             if (forced) continue;      /* explicit path: only that one */
             continue;
         }
 
         logmsg("connected: %s", path);
+        missing_logged = 0;
         int rc = session(hfd, ufd);
         release_all(ufd);
         close(hfd);
 
         if (rc == 1) break;            /* told to stop */
-        if (!stop) sleep(retry_sec);
+        if (!stop) sleep_sec(retry_sec);
     }
 
     logmsg("shutting down");
